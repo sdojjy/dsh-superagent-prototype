@@ -11,7 +11,7 @@ function trigger(id: string, overrides: Partial<Trigger> = {}): Trigger {
 interface Hooks {
   emit?: (event: { type: string; data: Record<string, unknown> }) => void
   prepareTicket?: EngineOptions['prepareTicket']
-  acknowledgements?: boolean
+  acknowledgements?: boolean | 'thread-only'
 }
 function harness(policyOverrides: Partial<Policy> = {}, { emit, prepareTicket, acknowledgements }: Hooks = {}) {
   const repo = new MemoryRepositories()
@@ -144,6 +144,19 @@ describe('eval', () => {
     const ticket = h.repo.tickets.get(h.repo.tickets.list().at(-1)!.id)!
     expect(decision.kind).toBe('accept')
     expect(() => h.engine.reply({ purpose: 'acknowledgement', ticketId: ticket.id, triggerId: '1', text: 'On it' })).toThrow()
+  })
+  it('opens the topic with one short line in the request\'s language when acknowledgements are thread-only', () => {
+    const english = harness({}, { acknowledgements: 'thread-only' })
+    english.engine.receive(trigger('1')); english.pump()
+    english.decide(english.requests[0]!, { kind: 'accept', title: 'Fix', scope: 'small', reason: 'requested', acknowledgement: 'On it: fixing the button' })
+    english.settle()
+    expect(english.outbox).toMatchObject([{ kind: 'acknowledgement', text: 'Reviewing now; the conclusion will land here.' }])
+
+    const chinese = harness({}, { acknowledgements: 'thread-only' })
+    chinese.engine.receive(trigger('2', { text: '评审一下 https://github.com/acme/widgets/pull/7' })); chinese.pump()
+    chinese.decide(chinese.requests[0]!, { kind: 'accept', title: 'Review pull request 7', scope: 'small', reason: 'requested', acknowledgement: '收到：开始 review' })
+    chinese.settle()
+    expect(chinese.outbox).toMatchObject([{ kind: 'acknowledgement', text: '评审中，结论会发在这个话题里。' }])
   })
   it('records an accept with its ticket, subscriptions and acknowledgement together, or none of them', async () => {
     const h = harness({}, { prepareTicket: () => { throw new Error('No directory for the ticket') } })

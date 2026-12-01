@@ -17,6 +17,10 @@ export type ReplyRequest =
 /** A queued message: its id, whether it went out, and whether an earlier request had queued it already. */
 export interface Reply { id: string; status: ReplyStatus; reused: boolean }
 
+/** The one short line a `thread-only` installation sends when work starts, in the language the request was written in. */
+const openingLine = (text: string): string => /[\u4e00-\u9fff]/.test(text)
+  ? '评审中，结论会发在这个话题里。'
+  : 'Reviewing now; the conclusion will land here.'
 /**
  * Replies writes the Engine's messages to Channels through the Outbox port: an acknowledgement, the answer to a person's
  * question, a ticket's result, and its question for a person, each only when its rule allows it, under a deterministic id
@@ -41,8 +45,10 @@ export class Replies extends EnginePart {
    * and a person wrote it.
    */
   acknowledgeAccepted(ticketId: string, trigger: Trigger, text: string): void {
-    if (!this.acknowledgements() && trigger.channel && trigger.human) return
-    if (trigger.channel && trigger.human) this.options.outbox.send({ id: key('ack', trigger.id), channel: trigger.channel, text, kind: 'acknowledgement', ticketId })
+    const mode = this.options.acknowledgements ?? true
+    if (mode === false || !trigger.channel || !trigger.human) return
+    const body = mode === 'thread-only' ? openingLine(trigger.text) : text
+    this.options.outbox.send({ id: key('ack', trigger.id), channel: trigger.channel, text: body, kind: 'acknowledgement', ticketId })
   }
   /** Whether this installation tells people that their request started, which the operator can turn off. */
   private acknowledgements(): boolean { return this.options.acknowledgements !== false }
@@ -61,7 +67,8 @@ export class Replies extends EnginePart {
     const existing = this.options.outbox.status(id)
     if (!existing && !trigger.human) throw new UserError('ackNotPerson')
     // Preserve the automatic or first queued acknowledgement.
-    if (!existing) this.options.outbox.send({ id, channel: trigger.channel, text: request.text, kind: 'acknowledgement', ticketId: ticket.id })
+    const body = this.options.acknowledgements === 'thread-only' ? openingLine(trigger.text) : request.text
+    if (!existing) this.options.outbox.send({ id, channel: trigger.channel, text: body, kind: 'acknowledgement', ticketId: ticket.id })
     this.takeUp(ticket.id, trigger.id)
     return { id, status: this.options.outbox.status(id) ?? 'pending', reused: existing !== undefined }
   }

@@ -20,8 +20,8 @@ export const Config = s.object({
     .description('Pages of thread context one assessment may read.').volatile(),
   admissionContextTimeoutMs: s.number().min(LIMITS.admissionContextTimeoutMs.min).max(LIMITS.admissionContextTimeoutMs.max).step(1)
     .default(15000).description('Time limit of one context read during an assessment, in milliseconds.').volatile(),
-  acknowledgements: s.boolean().default(true).volatile()
-    .description('Whether a person is told a ticket started. Off means the result is the only message they receive; prompt rules cannot turn an acknowledgement off by themselves.'),
+  acknowledgements: s.union([s.boolean(), s.const('thread-only')]).default(true).volatile()
+    .description('Whether a person is told a ticket started: true sends the full acknowledgement, false sends none, and thread-only opens the topic with one short line so the thread exists while the work runs.'),
 })
 export type DeploymentConfig = ReturnType<typeof Config>
 export interface Machine {
@@ -29,8 +29,10 @@ export interface Machine {
   promptMaxChars: Volatile<number>
   admissionContextMaxPages: Volatile<number>
   admissionContextTimeoutMs: Volatile<number>
-  acknowledgements: Volatile<boolean>
+  acknowledgements: Volatile<AcknowledgementMode>
 }
+/** `true` sends the acknowledgement the assessment wrote, `false` sends none, and `thread-only` sends one short opening line. */
+export type AcknowledgementMode = boolean | 'thread-only'
 const MOVED: Record<string, string> = {
   repository: 'on the GitHub Source', branchPrefix: 'in the prepare command of the Execution settings', github: 'on the GitHub Source',
   feishu: 'on the Feishu Source', author: 'prompt text', repositoryPath: 'in the prepare command of the Execution settings',
