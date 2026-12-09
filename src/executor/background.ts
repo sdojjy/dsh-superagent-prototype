@@ -47,6 +47,8 @@ export const cancelled = new WeakSet<Agent>()
 /** The pending join of each worker's subagents, which DSH cannot cancel, so a later look joins the same one. */
 const joins = new WeakMap<Agent, Promise<boolean>>()
 function childrenEnd(subagents: Subagents, agent: Agent): Promise<boolean> {
+  // An installed DSH may expose no subagent service at this interface; without one nothing is pending.
+  if (typeof subagents.waitForChildren !== 'function') return Promise.resolve(true)
   let join = joins.get(agent)
   if (!join) {
     join = subagents.waitForChildren(agent).finally(() => { joins.delete(agent) })
