@@ -162,7 +162,7 @@ async function backfillLoop(ctx: SourceContext, signal: AbortSignal): Promise<vo
       const since = ctx.state.get(cursorKey)
       if (since === undefined) { ctx.state.set(cursorKey, started); continue }
       try {
-        await backfillChat(ctx, chatId, direct, since, started, signal, tally)
+        await backfillChunks(ctx, chatId, direct, signal, tally, started)
         if (!signal.aborted) ctx.state.set(cursorKey, cursorAt(started))
       } catch (error) { if (!signal.aborted) errors.push(`${chatId}: ${String(error)}`) }
     }
@@ -172,6 +172,24 @@ async function backfillLoop(ctx: SourceContext, signal: AbortSignal): Promise<vo
       ? { state: 'error', detail: errors.join('\n') }
       : { state: 'ready', detail: `Configured groups and known direct chats recovered${skipped}`, at: new Date().toISOString() })
     await delay(60_000, undefined, { signal }).catch(() => {})
+  }
+}
+/**
+ * Catches a chat up to `started` in bounded windows, advancing the stored cursor after each one, so a round that times out
+ * on a slow API page keeps the progress it already made instead of restarting a long gap from the same old cursor.
+ */
+const CHUNK_MS = 2 * 3_600_000
+const CHUNKS_PER_ROUND = 24
+async function backfillChunks(ctx: SourceContext, chatId: string, direct: boolean, signal: AbortSignal, tally: Tally, started: string): Promise<void> {
+  const cursorKey = KV.feishu.history(chatId)
+  for (let chunk = 0; chunk < CHUNKS_PER_ROUND && !signal.aborted; chunk += 1) {
+    const from = ctx.state.get(cursorKey) ?? started
+    const remaining = Date.parse(started) - Date.parse(from)
+    if (!(remaining > CHUNK_MS)) { await backfillChat(ctx, chatId, direct, from, started, signal, tally); return }
+    const until = new Date(Date.parse(from) + CHUNK_MS).toISOString()
+    await backfillChat(ctx, chatId, direct, from, until, signal, tally)
+    if (signal.aborted) return
+    ctx.state.set(cursorKey, cursorAt(until))
   }
 }
 /**
