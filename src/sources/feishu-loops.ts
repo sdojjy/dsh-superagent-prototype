@@ -252,7 +252,16 @@ export async function backfillChat(ctx: SourceContext, chatId: string, direct: b
     if (!followed.has(id) && Date.parse(until) - Date.parse(seen) >= POLL_HORIZON_MS) delete topics[id]
   }
   ctx.state.set(topicsKey, topics)
-  for (const id of Object.keys(topics)) await scan('thread', id)
+  for (const id of Object.keys(topics)) {
+    if (signal.aborted) throw signal.reason
+    try { await scan('thread', id) }
+    catch (error) {
+      // A topic the API will not read must not hold back the whole chat's history: skip it and let a later round try again.
+      if (signal.aborted) throw signal.reason
+      if (!timedOut(error)) throw error
+      tally.skipped += 1
+    }
+  }
   ctx.state.set(topicsKey, topics)
 }
 
