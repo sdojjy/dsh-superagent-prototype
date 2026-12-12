@@ -180,16 +180,34 @@ async function backfillLoop(ctx: SourceContext, signal: AbortSignal): Promise<vo
  */
 const CHUNK_MS = 2 * 3_600_000
 const CHUNKS_PER_ROUND = 24
+/** A `lark-cli` invocation the subprocess wrapper killed on its own timeout, which a fresh call usually gets past. */
+const timedOut = (error: unknown): boolean => /timed out after|was stopped by SIGTERM/.test(String(error))
 async function backfillChunks(ctx: SourceContext, chatId: string, direct: boolean, signal: AbortSignal, tally: Tally, started: string): Promise<void> {
   const cursorKey = KV.feishu.history(chatId)
   for (let chunk = 0; chunk < CHUNKS_PER_ROUND && !signal.aborted; chunk += 1) {
     const from = ctx.state.get(cursorKey) ?? started
     const remaining = Date.parse(started) - Date.parse(from)
-    if (!(remaining > CHUNK_MS)) { await backfillChat(ctx, chatId, direct, from, started, signal, tally); return }
+    if (!(remaining > CHUNK_MS)) { await catchUp(ctx, chatId, direct, from, started, 0, signal, tally); return }
     const until = new Date(Date.parse(from) + CHUNK_MS).toISOString()
-    await backfillChat(ctx, chatId, direct, from, until, signal, tally)
-    if (signal.aborted) return
+    await catchUp(ctx, chatId, direct, from, until, 0, signal, tally)
     ctx.state.set(cursorKey, cursorAt(until))
+  }
+}
+/**
+ * Reads one window, halving it and trying again when a call timed out, and stores the cursor after each part that read,
+ * so an API that hangs on a large page still lets the rest of the window and every later window make progress.
+ */
+async function catchUp(ctx: SourceContext, chatId: string, direct: boolean, from: string, until: string, depth: number,
+  signal: AbortSignal, tally: Tally): Promise<void> {
+  try {
+    await backfillChat(ctx, chatId, direct, from, until, signal, tally)
+  } catch (error) {
+    const span = Date.parse(until) - Date.parse(from)
+    if (!timedOut(error) || depth >= 4 || span <= 10 * 60_000 || signal.aborted) throw error
+    const middle = new Date(Date.parse(from) + Math.floor(span / 2)).toISOString()
+    await catchUp(ctx, chatId, direct, from, middle, depth + 1, signal, tally)
+    ctx.state.set(KV.feishu.history(chatId), cursorAt(middle))
+    await catchUp(ctx, chatId, direct, middle, until, depth + 1, signal, tally)
   }
 }
 /**
