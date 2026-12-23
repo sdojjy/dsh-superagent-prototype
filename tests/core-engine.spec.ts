@@ -158,6 +158,19 @@ describe('eval', () => {
     chinese.settle()
     expect(chinese.outbox).toMatchObject([{ kind: 'acknowledgement', text: '评审中，结论会发在这个话题里。' }])
   })
+  it('posts the thread-only opening line even when the accept carries no acknowledgement text', () => {
+    const h = harness({}, { acknowledgements: 'thread-only' })
+    h.engine.receive(trigger('1')); h.pump()
+    h.decide(h.requests[0]!, { kind: 'accept', title: 'Fix', scope: 'small', reason: 'requested' })
+    h.settle()
+    expect(h.outbox).toMatchObject([{ kind: 'acknowledgement', text: 'Reviewing now; the conclusion will land here.' }])
+
+    const plain = harness()
+    plain.engine.receive(trigger('1')); plain.pump()
+    plain.decide(plain.requests[0]!, { kind: 'accept', title: 'Fix', scope: 'small', reason: 'requested' })
+    plain.settle()
+    expect(plain.outbox).toEqual([])
+  })
   it('records an accept with its ticket, subscriptions and acknowledgement together, or none of them', async () => {
     const h = harness({}, { prepareTicket: () => { throw new Error('No directory for the ticket') } })
     h.engine.receive(trigger('1')); h.pump()

@@ -42,7 +42,7 @@ export class Replies extends EnginePart {
   }
   /**
    * Queue the acknowledgement an accept carries where the message that started the ticket was written, if it has a Channel
-   * and a person wrote it.
+   * and a person wrote it. In `thread-only` mode the one short opening line is the installation's, so `text` is unused.
    */
   acknowledgeAccepted(ticketId: string, trigger: Trigger, text: string): void {
     const mode = this.options.acknowledgements ?? true

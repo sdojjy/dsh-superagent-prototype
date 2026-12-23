@@ -50,7 +50,9 @@ export class Tickets extends EnginePart {
     const assignment = this.newAssignment(ticket)
     this.repo.tickets.save(ticket)
     for (const triggerId of triggerIds) for (const ref of this.repo.triggers.get(triggerId)?.threads ?? []) this.subscribe(id, ref)
-    if (outcome.acknowledgement && primary) this.replies.acknowledgeAccepted(id, primary, outcome.acknowledgement)
+    // `thread-only` owns the opening line, so it is posted even when the assessment wrote no acknowledgement text.
+    if (primary && (outcome.acknowledgement || this.options.acknowledgements === 'thread-only'))
+      this.replies.acknowledgeAccepted(id, primary, outcome.acknowledgement ?? '')
     this.options.executor.start(this.require(id), assignment)
     this.emit('ticket.created', { ticketId: id, decisionId, strength: mandate.strength })
   }

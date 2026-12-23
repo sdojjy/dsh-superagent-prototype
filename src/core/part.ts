@@ -12,7 +12,7 @@ export interface EngineOptions {
   assessor: Assessor
   executor: Executor
   outbox: Outbox
-  /** False keeps every acknowledgement out of the outbox; `thread-only` replaces its text with one short opening line. */
+  /** False keeps every acknowledgement out of the outbox; `thread-only` posts one short opening line for every accepted ticket, assessment text or not. */
   acknowledgements?: boolean | 'thread-only'
   prepareTicket?: (ticket: Ticket, outcome: Extract<AssessmentOutcome, { kind: 'accept' }>) => Ticket
   now?: () => string
