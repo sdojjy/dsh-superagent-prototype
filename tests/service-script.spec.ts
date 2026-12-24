@@ -38,6 +38,7 @@ while IFS= read -r line; do
 done < "$list"`)
   // Log tmux invocations and simulate session creation by outputting the pane PID.
   program('tmux', `for a in "$@"; do printf '%s\\n' "$a"; done >> '${root}/tmux.log'; echo --- >> '${root}/tmux.log'\n`
+    + `while [ "$1" = -L ]; do shift 2; done\n`
     + `case "$1" in has-session) exit 1;; new-*) touch '${root}/launched'; cat '${root}/pane';; esac`)
   program('dsh', 'exit 0')
 })
@@ -92,10 +93,10 @@ it('records the service PID at start, and still refuses a second instance the sc
   const start = await run('start', '--url', url, '--timeout', '10')
   expect(start).toMatchObject({ code: 0, stdout: expect.stringContaining(`"pids": [\n    ${pid}\n  ]`) })
   expect(readFileSync(join(control('superagent'), 'service.pid'), 'utf8')).toBe(`${pid}\n`)
-  const tmux = readFileSync(join(root, 'tmux.log'), 'utf8').split('---\n').find(call => call.startsWith('new-session'))!.split('\n')
+  const tmux = readFileSync(join(root, 'tmux.log'), 'utf8').split('---\n').find(call => call.includes('new-session'))!.split('\n')
   // The checkout's path, which has a space, is one argument, and the log path inside it is quoted for the shell.
   const checkout = realpathSync(root)
-  expect(tmux).toEqual(expect.arrayContaining(['-P', '-F', '#{pane_pid}', '-c', checkout]))
+  expect(tmux).toEqual(expect.arrayContaining(['-L', 'dsh-superagent-superagent', '-P', '-F', '#{pane_pid}', '-c', checkout]))
   const log = new RegExp(`>> '${checkout}/\\.artifacts/dsh-superagent-superagent-\\d{8}-\\d{6}-\\d+\\.log' 2>&1$`)
   expect(tmux.find(word => word.startsWith('umask 077; exec '))).toMatch(log)
   const second = sleeper()
@@ -197,10 +198,11 @@ it('refuses to start a service while no process runs it but something answers at
   expect(await run('start', '--url', url, '--timeout', '5'))
     .toMatchObject({ code: 1, stderr: expect.stringContaining('An existing orchestrator answers at this URL') })
   expect(readFileSync(join(root, 'tmux.log'),
-    'utf8').split('---\n').filter(Boolean).map(call => call.split('\n')[0])).toEqual(['has-session'])
+    'utf8').split('---\n').filter(Boolean).map(call => call.split('\n').slice(0, 3))).toEqual([['-L', 'dsh-superagent-superagent', 'has-session']])
 }, 20_000)
 it('starts the service in a new window of the profile\'s tmux session when the session exists', async () => {
   program('tmux', `for a in "$@"; do printf '%s\\n' "$a"; done >> '${root}/tmux.log'; echo --- >> '${root}/tmux.log'\n`
+    + `while [ "$1" = -L ]; do shift 2; done\n`
     + `case "$1" in has-session) exit 0;; new-*) touch '${root}/launched'; cat '${root}/pane';; esac`)
   const url = await answering()
   const pid = sleeper()
@@ -208,8 +210,8 @@ it('starts the service in a new window of the profile\'s tmux session when the s
   started(service(pid))
   expect(await run('start', '--url', url, '--timeout', '10')).toMatchObject({ code: 0 })
   const calls = readFileSync(join(root, 'tmux.log'), 'utf8').split('---\n').map(call => call.split('\n'))
-  expect(calls.find(call => call[0] === 'new-window')).toEqual(expect.arrayContaining(['-t', '=dsh-superagent:']))
-  expect(calls.some(call => call[0] === 'new-session')).toBe(false)
+  expect(calls.find(call => call.includes('new-window'))).toEqual(expect.arrayContaining(['-L', 'dsh-superagent-superagent', '-t', '=dsh-superagent:']))
+  expect(calls.some(call => call.includes('new-session'))).toBe(false)
 }, 20_000)
 it('exits 1 when the started service does not answer in time, and leaves its process running', async () => {
   const pid = sleeper()

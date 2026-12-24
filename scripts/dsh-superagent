@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Manage a local dsh-superagent service (one DSH profile, default `superagent`) without affecting other tmux sessions.
+"""Manage a local dsh-superagent service (one DSH profile, default `superagent`) in its own tmux server, so it neither
+disturbs other tmux sessions nor shares their macOS keychain access, which lark-cli needs for its DPoP signing key.
 
 `restart` exits 4 instead when tickets are running and `--force` was not passed, because a restart stops them.
 `status`, `start`, and `restart` exit 0 while the service runs normally; 1 when it is stopped, duplicated, unreachable, or
@@ -166,7 +167,10 @@ def start(args):
         dsh = shutil.which('dsh')
         if not dsh or not shutil.which('tmux'):
             raise RuntimeError('Both dsh and tmux must be on PATH.')
-        exists = subprocess.run(['tmux', 'has-session', '-t', '=' + session],
+        # A tmux server of its own: the operator's may have lost the macOS keychain access lark-cli needs for its DPoP
+        # signing key, and a fresh server started by this command inherits its context.
+        tmux = ['tmux', '-L', 'dsh-superagent-' + args.profile]
+        exists = subprocess.run([*tmux, 'has-session', '-t', '=' + session],
                                 capture_output=True).returncode == 0
         if state(args.url) is not None:
             raise RuntimeError('An existing orchestrator answers at this URL; refusing duplicate startup.')
@@ -179,7 +183,7 @@ def start(args):
                    + ' >> ' + shlex.quote(str(log)) + ' 2>&1')
         # Reuse an existing tmux session without disturbing other windows.
         target = ['new-window', '-t', '=' + session + ':'] if exists else ['new-session', '-s', session]
-        pane = subprocess.run(['tmux', *target, '-d', '-P', '-F', '#{pane_pid}', '-n', 'server', '-c', str(ROOT), command],
+        pane = subprocess.run([*tmux, *target, '-d', '-P', '-F', '#{pane_pid}', '-n', 'server', '-c', str(ROOT), command],
                               check=True, capture_output=True, text=True).stdout.strip()
         if pane.isdigit():
             (control(args.profile) / 'service.pid').write_text(pane + '\n')
