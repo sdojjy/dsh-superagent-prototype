@@ -104,7 +104,7 @@ scripts/dsh-superagent start
 scripts/dsh-superagent status
 ```
 
-`start` runs `dsh --profile superagent` in tmux session `dsh-superagent`, or `dsh-<profile>` for another profile. It waits up to one minute for the runtime to become ready or report a setup requirement. On a first run it prints the missing setup information. It refuses duplicate instances, including ones started outside this script.
+`start` runs `dsh --profile superagent` in tmux session `dsh-superagent`, or `dsh-<profile>` for another profile, inside a tmux server of its own (`tmux -L dsh-superagent-<profile>`) so it never depends on the operator's other tmux sessions or their macOS keychain context. It waits up to one minute for the runtime to become ready or report a setup requirement. On a first run it prints the missing setup information. It refuses duplicate instances, including ones started outside this script.
 
 `stop` and `restart` request graceful shutdown and wait up to five minutes for Executors. They never force-kill the process or touch other tmux sessions.
 
@@ -264,6 +264,8 @@ Setup problems appear on the overview with a link to the fix, in the panel's lan
 | `Review mode needs the worker guards dsh-superagent writes` | Something overrides the worker git configuration's `core.hooksPath` or the `gh` shim, or the hooks are missing or not executable; remove the override, or set the Execution mode back to `develop` |
 | `The bot lark-cli allows user identities` | Point the Feishu Source at a bot-only configuration, as in Feishu bot above |
 | `The bot lark-cli does not work.` or `The bot identity of app … is …` | Check the configuration's app id and secret |
+| `keychain access blocked`, or `signing key not found: …-macos-keychain` on Feishu history | macOS Keychain access broke for the tmux-hosted `lark-cli`. Run `lark-cli config keychain-downgrade` once from an interactive Terminal, which pins the master key to `~/Library/Application Support/lark-cli/master.key.file`, then `lark-cli config tenant-access-token remove --app-id <app>` to drop the token whose signing key is gone. The service already runs in its own tmux server, so a fresh start keeps the working context |
+| `TAT endpoint rate limited (HTTP 429)` on Feishu history | Too many token-endpoint requests followed a manual token cleanup or `dpop disabled`. Wait a minute and let the history loop retry; keep DPoP at `preferred`, since Bearer tokens are not stored and every call would request a new one |
 | `The Feishu bot is not a member of the chat.` | Add the bot to the chat in the chat's settings; the next attempt succeeds |
 | `status` exits 2 | A part reports an error, which a restart does not fix: `errors` names each part, as listed under Management API, with its detail; each part clears its own entry once it works again |
 | `status` exits 3 | Setup waits: `setup` says what is missing, and the overview links to the setting that fixes it |
